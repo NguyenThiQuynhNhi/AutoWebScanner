@@ -20,5 +20,11 @@ Editor/OS specific files
 
 report.json
 report.html
+report.txt
 
 *.log
+
+FILE_INDEX.md
+PROJECT_SUMMARY.md
+QUICKSTART.md
+README.md

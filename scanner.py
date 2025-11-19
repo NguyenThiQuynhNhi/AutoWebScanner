@@ -1,208 +1,408 @@
 import requests
-from urllib.parse import urlparse, urlencode, urljoin
+from requests.exceptions import RequestException
+from urllib.parse import urlparse, parse_qs
 import time
-from bs4 import BeautifulSoup
-from payloads import XSS_PAYLOADS, SQLI_PAYLOADS, TIME_SLI_PAYLOADS, XSS_TEST_STRING
-from detectors import detect_reflected, detect_sqli_error, detect_time_sqli
 import logging
+from typing import List, Dict, Optional, Tuple
 from tqdm import tqdm
 
-class Scanner:
-    """
-    Scanner đồng bộ sử dụng requests.Session.
-    """
-    def __init__(self, concurrency=10, enable_time_sqli=False):
-        self.enable_time = enable_time_sqli
-        self.results = []
+from config import USER_AGENT, DEFAULT_TIMEOUT, REQUEST_DELAY, SEVERITY_HIGH, SEVERITY_MEDIUM, SEVERITY_LOW
+from payloads import (
+    XSS_PAYLOADS, XSS_TEST_MARKER,
+    SQLI_ERROR_PAYLOADS, SQLI_TIME_BASED_PAYLOADS,
+    COMMAND_INJECTION_PAYLOADS, PATH_TRAVERSAL_PAYLOADS,
+    FILE_UPLOAD_TEST_CASES, get_payloads_by_type
+)
+from detectors import (
+    detect_reflected_xss, detect_sqli_error, detect_sqli_time_based,
+    detect_command_injection, detect_path_traversal,
+    detect_file_upload_vulnerability
+)
+
+
+class VulnerabilityScanner:
+    
+    def __init__(self, enable_time_based_tests: bool = False):
+        """
+        Initialize scanner
+        
+        Args:
+            enable_time_based_tests: Enable time-based blind SQLi tests (slower)
+        """
+        self.enable_time_tests = enable_time_based_tests
+        self.results: List[Dict] = []
+        
+        # Session configuration
         self.session = requests.Session()
-        self.session.headers.update({
-            'User-Agent': 'AutoWebScanner/1.0 (Sync) Python-Requests'
-        })
-        # concurrency không được sử dụng trong phiên bản đồng bộ
-
-    def _request(self, method, url, params=None, data=None, files=None):
-        """Hàm request đồng bộ."""
+        self.session.headers.update({'User-Agent': USER_AGENT})
+        
+        logging.info(f"Scanner initialized (time-based tests: {enable_time_based_tests})")
+    
+    def _request(self, method: str, url: str, params: dict = None, 
+                 data: dict = None, files: dict = None) -> Tuple[int, str, str, dict]:
+        """
+        Make HTTP request
+        
+        Returns: (status_code, final_url, response_text, headers)
+        """
         try:
-            if method == 'get':
-                with self.session.get(url, params=params, timeout=30, allow_redirects=True) as r:
-                    return r.status_code, str(r.url), r.text, dict(r.headers)
+            if method.lower() == 'get':
+                resp = self.session.get(url, params=params, timeout=DEFAULT_TIMEOUT, allow_redirects=True)
             else:
-                with self.session.post(url, data=data, params=params, files=files, timeout=30, allow_redirects=True) as r:
-                    return r.status_code, str(r.url), r.text, dict(r.headers)
-        except requests.exceptions.RequestException as e:
-            logging.debug('request error %s %s', url, e)
-            return None, url, '', {}
-
-    def _request_baseline(self, method, url, params=None, data=None):
-        """Lấy thời gian phản hồi cơ sở."""
-        t0 = time.time()
+                resp = self.session.post(url, data=data, params=params, files=files, 
+                                        timeout=DEFAULT_TIMEOUT, allow_redirects=True)
+            
+            return resp.status_code, str(resp.url), resp.text, dict(resp.headers)
+            
+        except RequestException as e:
+            logging.debug(f"Request error for {url}: {e}")
+            return 0, url, '', {}
+    
+    def _request_baseline(self, method: str, url: str, params: dict = None, data: dict = None) -> float:
+        """Get baseline response time"""
+        start = time.time()
         try:
             self._request(method, url, params=params, data=data)
-        except requests.exceptions.RequestException:
-            pass # Bỏ qua lỗi, chỉ cần thời gian
-        t1 = time.time()
-        return t1 - t0
-
-    def test_xss_in_param(self, url, param_name):
-        """Test XSS trên tham số URL (GET)."""
-        for p in XSS_PAYLOADS:
-            injected = p.replace('__INJECT__', XSS_TEST_STRING)
-            params = {param_name: injected}
-            status, final, text, headers = self._request('get', url, params=params)
+        except:
+            pass
+        return time.time() - start
+    
+    def _add_finding(self, vuln_type: str, url: str, **kwargs):
+        """Add vulnerability finding"""
+        finding = {
+            'vulnerability': vuln_type,
+            'url': url,
+            **kwargs
+        }
+        self.results.append(finding)
+        logging.warning(f"[VULNERABILITY] {vuln_type} found at {url}")
+    
+    # ==================== XSS TESTING ====================
+    
+    def test_xss_url_param(self, url: str, param_name: str) -> None:
+        """Test XSS in URL parameter"""
+        for payload in XSS_PAYLOADS[:10]:  # Limit payloads for performance
+            injected = payload.replace('__INJECT__', XSS_TEST_MARKER) if '__INJECT__' in payload else payload
             
-            if text and detect_reflected(text, XSS_TEST_STRING):
-                finding = {'type': 'xss', 'vector': 'param', 'param': param_name, 'payload': injected, 'url': final}
-                self.results.append(finding)
-                logging.warning("[XSS Found] %s", finding)
-                return # Dừng lại khi tìm thấy
-
-    def test_sqli_in_param(self, url, param_name):
-        """Test SQLi trên tham số URL (GET)."""
-        # 0. Lấy baseline
-        baseline_time = self._request_baseline('get', url, params={param_name: 'testvalue'})
-        
-        # 1. Error-based
-        for p in SQLI_PAYLOADS:
-            params = {param_name: p}
-            status, final, text, headers = self._request('get', url, params=params)
+            params = {param_name: injected}
+            status, final_url, text, headers = self._request('get', url, params=params)
+            
             if text:
-                ok, sig = detect_sqli_error(text)
-                if ok:
-                    finding = {'type': 'sqli', 'vector': 'param', 'param': param_name, 'payload': p, 'signature': sig, 'url': final}
-                    self.results.append(finding)
-                    logging.warning("[SQLi Found] %s", finding)
-                    return # Dừng lại khi tìm thấy
-
-        # 2. Time-based (Nâng cấp)
-        if self.enable_time:
-            for p in TIME_SLI_PAYLOADS:
-                params = {param_name: p}
-                t0 = time.time()
-                status, final, text, headers = self._request('get', url, params=params)
-                t1 = time.time()
-                time_elapsed = t1 - t0
-                
-                if detect_time_sqli(time_elapsed, baseline_time, threshold=4.0):
-                    finding = {'type': 'sqli', 'vector': 'param', 'param': param_name, 'payload': p, 'signature': 'time_delay', 'elapsed_time': f"{time_elapsed:.2f}s", 'url': final}
-                    self.results.append(finding)
-                    logging.warning("[SQLi Time-based Found] %s", finding)
-                    return # Dừng lại khi tìm thấy
-
-    def test_form(self, form):
-        """Test XSS và SQLi trên tất cả các trường của một form."""
-        action = form.get('action') or form.get('page')
-        method = form.get('method', 'get')
-        inputs = form.get('inputs', [])
-        
-        # Build baseline data
-        data = {}
-        for inp in inputs:
-            data[inp['name']] = 'test'
-
-        # Test XSS
-        for inp in inputs:
-            if inp['type'] in ('submit', 'button', 'file'):
-                continue
-            self.test_xss_in_form_field(action, method, data, inp['name'])
-
-        # Test SQLi
-        for inp in inputs:
-            if inp['type'] in ('submit', 'button', 'file'):
-                continue
-            self.test_sqli_in_form_field(action, method, data, inp['name'])
-
-        # Test File Upload (nếu có)
-        for inp in inputs:
-            if inp['type'] == 'file':
-                self.test_file_upload(action, method, inp['name'])
-
-    def test_xss_in_form_field(self, action, method, base_data, field_name):
-        """Test XSS trên một trường (field) của form."""
-        for p in XSS_PAYLOADS:
-            injected = p.replace('__INJECT__', XSS_TEST_STRING)
+                is_vuln, details = detect_reflected_xss(text, XSS_TEST_MARKER)
+                if is_vuln:
+                    self._add_finding(
+                        'Cross-Site Scripting (XSS)',
+                        final_url,
+                        param=param_name,
+                        payload=injected,
+                        severity=SEVERITY_HIGH,
+                        details=details,
+                        vector='URL parameter'
+                    )
+                    return  # Stop after first finding
+            
+            if REQUEST_DELAY > 0:
+                time.sleep(REQUEST_DELAY)
+    
+    def test_xss_form_field(self, action: str, method: str, base_data: dict, field_name: str) -> None:
+        """Test XSS in form field"""
+        for payload in XSS_PAYLOADS[:10]:
+            injected = payload.replace('__INJECT__', XSS_TEST_MARKER) if '__INJECT__' in payload else payload
+            
             data = base_data.copy()
             data[field_name] = injected
             
-            status, final, text, headers = self._request(method, action, data=data)
-            if text and detect_reflected(text, XSS_TEST_STRING):
-                finding = {'type':'xss','vector':'form','field':field_name,'payload':injected,'url':final}
-                self.results.append(finding)
-                logging.warning("[XSS Found] %s", finding)
-                return
-
-    def test_sqli_in_form_field(self, action, method, base_data, field_name):
-        """Test SQLi trên một trường (field) của form."""
-        # 0. Lấy baseline
-        baseline_data = base_data.copy()
-        baseline_data[field_name] = 'testvalue'
-        baseline_time = self._request_baseline(method, action, data=baseline_data)
-
-        # 1. Error-based
-        for p in SQLI_PAYLOADS:
-            data = base_data.copy()
-            data[field_name] = p
-            status, final, text, headers = self._request(method, action, data=data)
-            if text:
-                ok, sig = detect_sqli_error(text)
-                if ok:
-                    finding = {'type':'sqli','vector':'form','field':field_name,'payload':p,'signature':sig,'url':final}
-                    self.results.append(finding)
-                    logging.warning("[SQLi Found] %s", finding)
-                    return
-
-        # 2. Time-based
-        if self.enable_time:
-            for p in TIME_SLI_PAYLOADS:
-                data = base_data.copy()
-                data[field_name] = p
-                t0 = time.time()
-                status, final, text, headers = self._request(method, action, data=data)
-                t1 = time.time()
-                time_elapsed = t1 - t0
-                
-                if detect_time_sqli(time_elapsed, baseline_time, threshold=4.0):
-                    finding = {'type':'sqli','vector':'form','field':field_name,'payload':p,'signature':'time_delay','elapsed_time': f"{time_elapsed:.2f}s", 'url':final}
-                    self.results.append(finding)
-                    logging.warning("[SQLi Time-based Found] %s", finding)
-                    return
-
-    def test_file_upload(self, action, method, field_name):
-        """Test upload file cơ bản (chỉ kiểm tra xem có upload được file text không)."""
-        try:
-            # Tạo file text vô hại
-            files_data = {field_name: ('autowebscanner_test.txt', 'autowebscanner - upload test', 'text/plain')}
+            status, final_url, text, headers = self._request(method, action, data=data)
             
-            # Gửi request (POST)
-            status, final, text, headers = self._request('post', action, files=files_data)
-
-            if status in (200, 201, 202):
-                # Heuristics: Kiểm tra xem tên file có được phản hồi lại không
-                if 'autowebscanner_test' in text or 'filename' in text.lower():
-                    finding = {'type': 'file_upload', 'vector': 'form', 'field': field_name, 'status': status, 'url': action, 'details': 'Có khả năng upload file thành công. Cần kiểm tra thủ công.'}
-                    self.results.append(finding)
-                    logging.warning("[File Upload Check] %s", finding)
-        except Exception as e:
-            logging.debug("File upload test failed: %s", e)
-
-    def scan(self, urls, forms):
-        """Hàm quét chính, chạy tuần tự."""
+            if text:
+                is_vuln, details = detect_reflected_xss(text, XSS_TEST_MARKER)
+                if is_vuln:
+                    self._add_finding(
+                        'Cross-Site Scripting (XSS)',
+                        final_url,
+                        field=field_name,
+                        payload=injected,
+                        severity=SEVERITY_HIGH,
+                        details=details,
+                        vector='Form field',
+                        method=method.upper()
+                    )
+                    return
+            
+            if REQUEST_DELAY > 0:
+                time.sleep(REQUEST_DELAY)
+    
+    # ==================== SQL INJECTION TESTING ====================
+    
+    def test_sqli_url_param(self, url: str, param_name: str) -> None:
+        """Test SQL Injection in URL parameter"""
+        # Get baseline for time-based tests
+        baseline_time = self._request_baseline('get', url, params={param_name: 'test_value'})
         
-        logging.info("Scanning %d URLs for XSS and SQLi...", len(urls))
-        # Quét tham số URL
-        for u in tqdm(urls, desc="Scanning URLs"):
-            p = urlparse(u)
-            if p.query:
+        # Error-based SQLi
+        for payload in SQLI_ERROR_PAYLOADS[:15]:
+            params = {param_name: payload}
+            status, final_url, text, headers = self._request('get', url, params=params)
+            
+            if text:
+                is_vuln, signature = detect_sqli_error(text)
+                if is_vuln:
+                    self._add_finding(
+                        'SQL Injection',
+                        final_url,
+                        param=param_name,
+                        payload=payload,
+                        severity=SEVERITY_HIGH,
+                        detection_method='Error-based',
+                        signature=signature,
+                        vector='URL parameter'
+                    )
+                    return
+            
+            if REQUEST_DELAY > 0:
+                time.sleep(REQUEST_DELAY)
+        
+        # Time-based SQLi (if enabled)
+        if self.enable_time_tests:
+            for payload in SQLI_TIME_BASED_PAYLOADS[:5]:
+                params = {param_name: payload}
+                
+                start = time.time()
+                status, final_url, text, headers = self._request('get', url, params=params)
+                elapsed = time.time() - start
+                
+                is_vuln, details = detect_sqli_time_based(elapsed, baseline_time)
+                if is_vuln:
+                    self._add_finding(
+                        'SQL Injection',
+                        final_url,
+                        param=param_name,
+                        payload=payload,
+                        severity=SEVERITY_HIGH,
+                        detection_method='Time-based blind',
+                        elapsed_time=f"{elapsed:.2f}s",
+                        details=details,
+                        vector='URL parameter'
+                    )
+                    return
+                
+                if REQUEST_DELAY > 0:
+                    time.sleep(REQUEST_DELAY)
+    
+    def test_sqli_form_field(self, action: str, method: str, base_data: dict, field_name: str) -> None:
+        """Test SQL Injection in form field"""
+        baseline_time = self._request_baseline(method, action, data={**base_data, field_name: 'test_value'})
+        
+        # Error-based
+        for payload in SQLI_ERROR_PAYLOADS[:15]:
+            data = base_data.copy()
+            data[field_name] = payload
+            
+            status, final_url, text, headers = self._request(method, action, data=data)
+            
+            if text:
+                is_vuln, signature = detect_sqli_error(text)
+                if is_vuln:
+                    self._add_finding(
+                        'SQL Injection',
+                        final_url,
+                        field=field_name,
+                        payload=payload,
+                        severity=SEVERITY_HIGH,
+                        detection_method='Error-based',
+                        signature=signature,
+                        vector='Form field',
+                        method=method.upper()
+                    )
+                    return
+            
+            if REQUEST_DELAY > 0:
+                time.sleep(REQUEST_DELAY)
+        
+        # Time-based (if enabled)
+        if self.enable_time_tests:
+            for payload in SQLI_TIME_BASED_PAYLOADS[:5]:
+                data = base_data.copy()
+                data[field_name] = payload
+                
+                start = time.time()
+                status, final_url, text, headers = self._request(method, action, data=data)
+                elapsed = time.time() - start
+                
+                is_vuln, details = detect_sqli_time_based(elapsed, baseline_time)
+                if is_vuln:
+                    self._add_finding(
+                        'SQL Injection',
+                        final_url,
+                        field=field_name,
+                        payload=payload,
+                        severity=SEVERITY_HIGH,
+                        detection_method='Time-based blind',
+                        elapsed_time=f"{elapsed:.2f}s",
+                        details=details,
+                        vector='Form field',
+                        method=method.upper()
+                    )
+                    return
+                
+                if REQUEST_DELAY > 0:
+                    time.sleep(REQUEST_DELAY)
+    
+    # ==================== COMMAND INJECTION TESTING ====================
+    
+    def test_command_injection_param(self, url: str, param_name: str) -> None:
+        """Test Command Injection in URL parameter"""
+        for payload in COMMAND_INJECTION_PAYLOADS[:10]:
+            params = {param_name: payload}
+            status, final_url, text, headers = self._request('get', url, params=params)
+            
+            if text:
+                is_vuln, signature = detect_command_injection(text)
+                if is_vuln:
+                    self._add_finding(
+                        'Command Injection',
+                        final_url,
+                        param=param_name,
+                        payload=payload,
+                        severity=SEVERITY_HIGH,
+                        signature=signature,
+                        vector='URL parameter'
+                    )
+                    return
+            
+            if REQUEST_DELAY > 0:
+                time.sleep(REQUEST_DELAY)
+    
+    # ==================== PATH TRAVERSAL TESTING ====================
+    
+    def test_path_traversal_param(self, url: str, param_name: str) -> None:
+        """Test Path Traversal in URL parameter"""
+        for payload in PATH_TRAVERSAL_PAYLOADS[:10]:
+            params = {param_name: payload}
+            status, final_url, text, headers = self._request('get', url, params=params)
+            
+            if text:
+                is_vuln, signature = detect_path_traversal(text)
+                if is_vuln:
+                    self._add_finding(
+                        'Path Traversal',
+                        final_url,
+                        param=param_name,
+                        payload=payload,
+                        severity=SEVERITY_HIGH,
+                        signature=signature,
+                        vector='URL parameter'
+                    )
+                    return
+            
+            if REQUEST_DELAY > 0:
+                time.sleep(REQUEST_DELAY)
+    
+    # ==================== FILE UPLOAD TESTING ====================
+    
+    def test_file_upload(self, action: str, field_name: str) -> None:
+        """Test file upload vulnerability"""
+        for test_case in FILE_UPLOAD_TEST_CASES:
+            files = {
+                field_name: (
+                    test_case['filename'],
+                    test_case['content'],
+                    test_case['content_type']
+                )
+            }
+            
+            status, final_url, text, headers = self._request('post', action, files=files)
+            
+            is_vuln, details = detect_file_upload_vulnerability(text, status, test_case['filename'])
+            if is_vuln:
+                self._add_finding(
+                    'Insecure File Upload',
+                    final_url,
+                    field=field_name,
+                    filename=test_case['filename'],
+                    severity=SEVERITY_MEDIUM,
+                    details=details,
+                    vector='File upload field'
+                )
+                # Continue testing other file types
+            
+            if REQUEST_DELAY > 0:
+                time.sleep(REQUEST_DELAY)
+    
+    # ==================== FORM TESTING ====================
+    
+    def test_form(self, form: Dict) -> None:
+        """Comprehensive form testing"""
+        action = form.get('action', '')
+        method = form.get('method', 'get')
+        inputs = form.get('inputs', [])
+        
+        if not action or not inputs:
+            return
+        
+        # Build baseline data
+        base_data = {inp['name']: inp.get('value', 'test') for inp in inputs}
+        
+        # Test each input field
+        for inp in inputs:
+            field_name = inp['name']
+            field_type = inp['type']
+            
+            # Skip certain field types
+            if field_type in ('submit', 'button', 'hidden'):
+                continue
+            
+            # File upload testing
+            if field_type == 'file':
+                self.test_file_upload(action, field_name)
+                continue
+            
+            # XSS testing
+            self.test_xss_form_field(action, method, base_data, field_name)
+            
+            # SQLi testing
+            self.test_sqli_form_field(action, method, base_data, field_name)
+    
+    # ==================== MAIN SCAN FUNCTION ====================
+    
+    def scan(self, urls: List[str], forms: List[Dict]) -> List[Dict]:
+        """
+        Main scanning function
+        
+        Args:
+            urls: List of URLs to scan
+            forms: List of forms to scan
+        
+        Returns: List of vulnerability findings
+        """
+        logging.info(f"Starting vulnerability scan on {len(urls)} URLs and {len(forms)} forms")
+        
+        # Scan URL parameters
+        logging.info("Scanning URL parameters...")
+        for url in tqdm(urls, desc="URL Parameter Scan"):
+            parsed = urlparse(url)
+            if parsed.query:
                 try:
-                    qs = dict([kv.split('=') if '=' in kv else (kv, '') for kv in p.query.split('&')])
-                    for param in qs.keys():
-                        self.test_xss_in_param(u, param)
-                        self.test_sqli_in_param(u, param)
-                except ValueError:
-                    logging.debug("Không thể phân tích query string: %s", p.query)
-
-        logging.info("Scanning %d Forms...", len(forms))
-        # Quét forms
-        for f in tqdm(forms, desc="Scanning Forms"):
-            self.test_form(f)
-
+                    params = parse_qs(parsed.query)
+                    for param_name in params.keys():
+                        # XSS
+                        self.test_xss_url_param(url, param_name)
+                        # SQLi
+                        self.test_sqli_url_param(url, param_name)
+                        # Command Injection
+                        self.test_command_injection_param(url, param_name)
+                        # Path Traversal
+                        self.test_path_traversal_param(url, param_name)
+                except Exception as e:
+                    logging.debug(f"Error scanning URL {url}: {e}")
+        
+        # Scan forms
+        logging.info("Scanning forms...")
+        for form in tqdm(forms, desc="Form Scan"):
+            try:
+                self.test_form(form)
+            except Exception as e:
+                logging.debug(f"Error scanning form {form.get('action', 'unknown')}: {e}")
+        
+        logging.info(f"Scan complete. Found {len(self.results)} vulnerabilities.")
         return self.results
