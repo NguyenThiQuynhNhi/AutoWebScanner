@@ -12,6 +12,7 @@ from tqdm import tqdm
 
 from config import USER_AGENT, DEFAULT_TIMEOUT
 from detectors import analyze_security_headers, analyze_cookie_security
+from remediation import add_remediation_to_finding
 
 
 class SecurityHeaderAnalyzer:
@@ -58,6 +59,7 @@ class SecurityHeaderAnalyzer:
         for finding in header_findings:
             finding['url'] = final_url
             finding['vulnerability'] = 'Security Header Misconfiguration'
+            finding = add_remediation_to_finding(finding)
             findings.append(finding)
         
         # Analyze cookies
@@ -65,6 +67,7 @@ class SecurityHeaderAnalyzer:
         for finding in cookie_findings:
             finding['url'] = final_url
             finding['vulnerability'] = 'Insecure Cookie Configuration'
+            finding = add_remediation_to_finding(finding)
             findings.append(finding)
         
         return findings

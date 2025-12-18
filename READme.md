@@ -2,26 +2,26 @@
 
 **Automated Web Application Security Scanner**
 
-A professional tool for testing web application security, detecting common vulnerabilities like XSS, SQL Injection, Command Injection, and more.
+A comprehensive security testing tool that automatically detects vulnerabilities in web applications including XSS, SQL Injection, Command Injection, Path Traversal, File Upload issues, and security misconfigurations.
 
 ---
 
-## 🚀 Quick Installation
+## 🚀 Installation
 
 ### Requirements
 
 - Python 3.7 or higher
 - pip (Python package manager)
 
-### Installation Steps
+### Setup
 
 ```bash
-# 1. Clone or download the project
+# 1. Clone the repository
 git clone https://github.com/NguyenThiQuynhNhi/AutoWebScanner.git
 cd AutoWebScanner
 
 # 2. Install dependencies
-pip install -r requirements_new.txt
+pip install -r requirements.txt
 
 # 3. Verify installation
 python autowebscanner.py --help
@@ -29,7 +29,7 @@ python autowebscanner.py --help
 
 ---
 
-## 📖 How to Use
+## 📖 Usage
 
 ### Basic Scan
 
@@ -37,279 +37,217 @@ python autowebscanner.py --help
 python autowebscanner.py --target http://example.com
 ```
 
-This command will:
+This performs a complete security scan:
 
-- ✅ Automatically crawl the website (depth 2)
-- ✅ Test for vulnerabilities: XSS, SQLi, Command Injection, Path Traversal
-- ✅ Analyze security headers
-- ✅ Generate 3 report types: JSON, HTML, TXT
+- Crawls the website (default depth: 2)
+- Tests for XSS, SQLi, Command Injection, Path Traversal, File Upload vulnerabilities
+- Analyzes security headers
+- Generates comprehensive reports in JSON, HTML, and TXT formats
 
 ### View Results
 
-Open `report.html` in your browser to see a beautiful and detailed report!
+Open `report.html` in your browser for the full interactive report with remediation guidance.
 
 ---
 
-## 🎯 Common Commands
+## 🎯 Command Options
 
-### 1. Fast Scan
+### Common Usage Patterns
+
+**Quick scan (faster):**
 
 ```bash
 python autowebscanner.py --target http://example.com --depth 1
 ```
 
-### 2. Deep Scan
+**Deep scan (more thorough):**
 
 ```bash
 python autowebscanner.py --target http://example.com --depth 3 -v
 ```
 
-### 3. Scan With Directory Fuzzing
+**Scan with directory fuzzing:**
 
 ```bash
 python autowebscanner.py --target http://example.com --fuzz --wordlist wordlist.txt
 ```
 
-### 4. SQL Injection Time-based Scan (Slower But Thorough)
+**Include time-based SQL injection tests:**
 
 ```bash
 python autowebscanner.py --target http://example.com --time-sqli
 ```
 
-### 5. Comprehensive Scan
+**Custom output filename:**
 
 ```bash
-python autowebscanner.py --target http://example.com --depth 3 --fuzz --time-sqli -v
+python autowebscanner.py --target http://example.com --output my_scan
 ```
 
-### 6. Custom Output Filename
+Generates: `my_scan.json`, `my_scan.html`, `my_scan.txt`
 
-```bash
-python autowebscanner.py --target http://example.com --output my_scan_result
-```
-
-Will create: `my_scan_result.json`, `my_scan_result.html`, `my_scan_result.txt`
-
----
-
-## 🛠️ Command-Line Parameters
+### All Parameters
 
 | Parameter      | Short | Description                         |
 | -------------- | ----- | ----------------------------------- |
 | `--target`     | `-t`  | **[REQUIRED]** Target URL to scan   |
 | `--depth`      | `-d`  | Crawl depth (default: 2)            |
 | `--fuzz`       | `-f`  | Enable directory fuzzing            |
-| `--wordlist`   | `-w`  | Wordlist file for fuzzing           |
-| `--time-sqli`  |       | Enable time-based SQLi testing      |
-| `--no-xss`     |       | Disable XSS testing                 |
-| `--no-sqli`    |       | Disable SQL Injection testing       |
-| `--no-headers` |       | Disable security headers analysis   |
+| `--wordlist`   | `-w`  | Custom wordlist for fuzzing         |
+| `--time-sqli`  |       | Enable time-based SQLi tests        |
+| `--no-xss`     |       | Skip XSS testing                    |
+| `--no-sqli`    |       | Skip SQL Injection testing          |
+| `--no-headers` |       | Skip security headers analysis      |
 | `--output`     | `-o`  | Output filename (without extension) |
-| `--verbose`    | `-v`  | Show detailed scanning progress     |
-| `--debug`      |       | Show debug output (very detailed)   |
-| `--quiet`      | `-q`  | Only show errors                    |
+| `--verbose`    | `-v`  | Detailed progress output            |
+| `--debug`      |       | Debug-level logging                 |
+| `--quiet`      | `-q`  | Show errors only                    |
 
 ---
 
-## 🔍 Vulnerabilities Detected
+## 🔍 Detection Capabilities
 
-### 1. Cross-Site Scripting (XSS)
+### Vulnerabilities Tested
 
-- ✅ Reflected XSS
-- ✅ 20+ payload variants
-- ✅ Smart detection with context-aware analysis
+**Cross-Site Scripting (XSS)**
 
-### 2. SQL Injection
+- Reflected XSS in URL parameters and forms
+- 50+ payload variants including event handlers, script tags, encoded payloads
+- Path-based XSS injection
+- Context-aware detection
 
-- ✅ Error-based SQLi (15+ database signatures)
-- ✅ Time-based Blind SQLi
-- ✅ Boolean-based Blind SQLi
+**SQL Injection**
 
-### 3. Command Injection
+- Error-based detection (MySQL, PostgreSQL, MSSQL, Oracle)
+- Time-based blind SQLi
+- Boolean-based blind SQLi
+- UNION-based data extraction attempts
+- 60+ payload variations
 
-- ✅ OS Command Injection
-- ✅ Unix & Windows payloads
-- ✅ Detection via output signatures
+**Command Injection**
 
-### 4. Path Traversal
+- OS command execution testing
+- Unix and Windows payload variants
+- Output signature detection
 
-- ✅ Directory Traversal
-- ✅ Encoded variants
-- ✅ Null byte injection
+**Path Traversal**
 
-### 5. Insecure File Upload
+- Directory traversal attempts
+- Encoded path variants
+- Null byte injection
 
-- ✅ Multiple file type testing
-- ✅ Response analysis for confirmation
+**Insecure File Upload** ⭐ Enhanced
 
-### 6. Security Headers
+- 15 comprehensive test files (PHP, JSP, ASP, Python, executables, HTML, SVG, XML)
+- Server-side script detection with RCE verification
+- Double extension bypass testing (.jpg.php, .pdf.jsp, .png.asp)
+- Case sensitivity bypass (.PHP, .PhP)
+- 7-layer detection system with proof-of-concept generation
+- Upload path extraction and file location discovery
+- Content verification using markers
+- Detailed exploitation steps with CURL commands
 
-- ✅ HSTS (Strict-Transport-Security)
-- ✅ X-Frame-Options
-- ✅ Content-Security-Policy (CSP)
-- ✅ X-Content-Type-Options
-- ✅ Cookie Security Flags (HttpOnly, Secure, SameSite)
+**Security Misconfigurations**
+
+- Missing security headers (HSTS, CSP, X-Frame-Options, etc.)
+- Insecure cookie configurations
+- Missing HttpOnly, Secure, SameSite flags
 
 ---
 
-## 📊 Results & Reports
+## 📊 Reports
 
-### 3 Report Types Generated:
+### Three Report Formats
 
-#### 1. HTML Report (`report.html`) ⭐ RECOMMENDED
+**1. HTML Report (recommended)**
 
-- Beautiful, easy-to-read interface
+- Interactive web interface
 - Statistics dashboard
-- Sorted by severity
-- Responsive design (mobile-friendly)
+- Findings grouped by vulnerability type
+- Consolidated remediation guidance with code examples
+- OWASP references and security resources
 
-**How to view:** Open `report.html` directly in your browser
+**2. JSON Report**
 
-#### 2. JSON Report (`report.json`)
+- Structured machine-readable format
+- Complete remediation data
+- Integration-friendly for automation tools
 
-- Structured data
-- For integration with other tools
-- Machine-readable
-
-**How to view:**
-
-```bash
-# Pretty print
-cat report.json | python -m json.tool
-
-# Or open in text editor
-```
-
-#### 3. Text Report (`report.txt`)
+**3. Text Report**
 
 - Plain text format
-- Easy to read in terminal
-- Grep-friendly
+- Terminal-friendly
+- Grep-friendly structure
+- Quick command-line review
 
-**How to view:**
+### Report Content
 
-```bash
-cat report.txt
-# Or
-notepad report.txt
-```
+Each vulnerability finding includes:
+
+- Severity level (HIGH, MEDIUM, LOW, INFO)
+- Affected URL and parameters
+- Test payload used
+- Proof-of-concept exploit
+- **Remediation recommendations** (consolidated per vulnerability type)
+- **Code examples** showing secure implementations
+- **OWASP references** for further reading
 
 ---
 
-## 💡 Real-World Examples
+## 💡 Examples
 
-### Example 1: Testing Login Page
+### Testing a Login Page
 
 ```bash
 python autowebscanner.py --target http://example.com/login --depth 1 -v
 ```
 
-### Example 2: Testing API Endpoint
+### Comprehensive Security Audit
 
 ```bash
-python autowebscanner.py --target http://api.example.com --depth 2 --no-headers
+python autowebscanner.py --target http://example.com --depth 3 --fuzz --time-sqli -v
 ```
 
-### Example 3: Finding Hidden Directories
+### Finding Hidden Directories
 
 ```bash
-python autowebscanner.py --target http://example.com --fuzz --wordlist wordlist.txt -v
+python autowebscanner.py --target http://example.com --fuzz --wordlist big_wordlist.txt
 ```
 
-### Example 4: Comprehensive Security Audit
+### Save with Timestamp
 
 ```bash
-python autowebscanner.py \
-  --target http://example.com \
-  --depth 3 \
-  --fuzz \
-  --time-sqli \
-  --wordlist wordlist.txt \
-  --output full_security_audit \
-  -v
-```
+# Windows PowerShell
+python autowebscanner.py --target URL --output "scan_$(Get-Date -Format 'yyyyMMdd_HHmmss')"
 
-### Example 5: Scanning CTF Challenge
-
-```bash
-python autowebscanner.py --target http://ctf.ziinhh.org -v
-```
-
----
-
-## 📈 Understanding Terminal Output
-
-```
-[1/4] Crawling website...
-✓ Found 45 URLs and 12 forms
-
-[2/4] Scanning for vulnerabilities...
-✓ Found 8 potential vulnerabilities
-
-[3/4] Analyzing security headers...
-✓ Found 5 header issues
-
-[4/4] Generating reports...
-✓ JSON report: report.json
-✓ HTML report: report.html
-✓ Text report: report.txt
-
-═══════════════════════════════════════
-SCAN SUMMARY
-═══════════════════════════════════════
-  Total Findings: 13
-  Scan Duration: 45.23s
-  URLs Crawled: 45
-  Forms Found: 12
-═══════════════════════════════════════
-```
-
----
-
-## 🎨 Project Structure
-
-```
-AutoWebScanner/
-├── autowebscanner.py          # ⭐ Main file - run this
-├── config.py                  # Configuration
-├── crawler_enhanced.py        # Web crawler module
-├── scanner_enhanced.py        # Vulnerability scanner module
-├── payloads_enhanced.py       # Payload library (100+)
-├── detectors_enhanced.py      # Detection algorithms
-├── header_analyzer.py         # Security headers analyzer
-├── reporter_enhanced.py       # Report generator
-├── requirements_new.txt       # ⭐ Dependencies file
-├── wordlist.txt              # Sample wordlist
-└── README.md                 # This guide
+# Linux/Mac
+python autowebscanner.py --target URL --output "scan_$(date +%Y%m%d_%H%M%S)"
 ```
 
 ---
 
 ## 🔧 Customization
 
-### Changing Configuration
+### Configuration
 
 Edit `config.py` to modify:
 
 - Timeout values
 - User-Agent string
-- Maximum URLs
-- Default depth
-- And more...
+- Maximum crawled URLs
+- Request delays
+- Default scan depth
 
-### Adding New Payloads
+### Adding Payloads
 
-Edit `payloads_enhanced.py`:
+Edit `payloads.py` to add custom test payloads:
 
 ```python
-# Add new XSS payload
 XSS_PAYLOADS.append('<img src=x onerror=alert("XSS")>')
-
-# Add new SQLi payload
-SQLI_ERROR_PAYLOADS.append("' OR '1'='1' -- ")
+SQLI_ERROR_PAYLOADS.append("' OR '1'='1' --")
 ```
 
-### Creating Custom Wordlist
+### Custom Wordlists
 
 Create a text file with one path per line:
 
@@ -318,153 +256,96 @@ admin
 login
 dashboard
 api
-backup
 uploads
-config
 ```
 
-Then use:
-
-```bash
-python autowebscanner.py --target URL --fuzz --wordlist my_wordlist.txt
-```
+Use with: `--fuzz --wordlist custom_paths.txt`
 
 ---
 
-## ⚡ Tips & Tricks
+## ⚡ Performance Tips
 
-### 1. Faster Scanning
+**Faster scans:**
 
-```bash
-# Reduce depth, disable time-based SQLi
-python autowebscanner.py --target URL --depth 1
-```
+- Reduce depth: `--depth 1`
+- Skip time-based tests: Don't use `--time-sqli`
+- Skip headers: `--no-headers`
 
-### 2. More Thorough Scanning
+**More thorough scans:**
 
-```bash
-# Increase depth, enable time-based SQLi
-python autowebscanner.py --target URL --depth 4 --time-sqli
-```
-
-### 3. Save Results with Timestamp
-
-```bash
-# Windows PowerShell
-$timestamp = Get-Date -Format "yyyyMMdd_HHmmss"
-python autowebscanner.py --target URL --output "scan_$timestamp"
-
-# Linux/Mac
-python autowebscanner.py --target URL --output "scan_$(date +%Y%m%d_%H%M%S)"
-```
-
-### 4. HTML Report Only
-
-```bash
-python autowebscanner.py --target URL --html-only
-```
-
-### 5. JSON Report Only (For Later Processing)
-
-```bash
-python autowebscanner.py --target URL --json-only
-```
+- Increase depth: `--depth 3` or higher
+- Enable time-based tests: `--time-sqli`
+- Enable fuzzing: `--fuzz --wordlist wordlist.txt`
 
 ---
 
 ## 🐛 Troubleshooting
 
-### Error: "No module named 'requests'"
-
-**Solution:**
+**"No module named 'requests'"**
 
 ```bash
-pip install -r requirements_new.txt
+pip install -r requirements.txt
 ```
 
-### Error: "Connection timeout"
+**"Connection timeout"**
 
-**Cause:** Website unreachable or too slow
-
-**Solutions:**
-
+- Verify the target URL is accessible
 - Check internet connection
-- Try increasing timeout in `config.py`
-- Verify the URL is correct
+- Increase timeout in `config.py`
 
-### Error: "Permission denied"
+**"No vulnerabilities found"**
 
-**Cause:** No write permission for files
-
-**Solution:**
-
-```bash
-# Windows: Run PowerShell as Administrator
-# Linux/Mac: Add sudo or chmod
-chmod +x autowebscanner.py
-```
-
-### No Vulnerabilities Found
-
-**Possible reasons:**
-
-- Website is well-secured ✅ (Good thing!)
-- Need deeper scan → Increase `--depth`
-- Need fuzzing → Add `--fuzz`
-- Need time-based tests → Add `--time-sqli`
+- Target may be well-secured (good!)
+- Try increasing `--depth`
+- Try enabling `--fuzz` and `--time-sqli`
+- Review the report - security header issues are always checked
 
 ---
 
-## ⚠️ LEGAL DISCLAIMER
+## ⚠️ Legal Disclaimer
 
-### 🚨 IMPORTANT - READ BEFORE USE
+### Important - Read Before Use
 
-**ONLY USE THIS TOOL IN THESE CASES:**
+**AUTHORIZED USE ONLY:**
 
 - ✅ Your own websites
-- ✅ With written penetration testing agreement
-- ✅ Authorized lab/test/CTF environments
-- ✅ With explicit written permission from website owner
+- ✅ With written penetration testing authorization
+- ✅ Educational lab/CTF environments
+- ✅ With explicit permission from website owner
 
-**DO NOT USE THIS TOOL TO:**
+**PROHIBITED:**
 
-- ❌ Attack others' websites
-- ❌ Test websites without permission
-- ❌ Damage systems
-- ❌ Gain unauthorized access
+- ❌ Testing websites without authorization
+- ❌ Attacking or damaging systems
+- ❌ Unauthorized access attempts
 
-**NOTICE:**
+**Notice:**
 
-- Unauthorized access to computer systems is **ILLEGAL**
-- Violations may lead to **serious legal consequences**
-- Author is **NOT RESPONSIBLE** for misuse
+- Unauthorized access to computer systems is **illegal**
+- Violations may result in **serious legal consequences**
+- The author is **not responsible** for misuse
 - Use responsibly and ethically
 
 ---
 
-## 🎓 Educational Purpose
+## 🎓 Educational Use
 
-This tool was created for:
+This tool is designed for:
 
-- ✅ Learning about web security
-- ✅ Testing your own websites' security
-- ✅ Practicing pentesting in authorized environments
-- ✅ Participating in CTF challenges
-- ✅ Research on vulnerability testing
+- Learning web application security
+- Testing your own applications
+- Authorized penetration testing
+- CTF competitions
+- Security research and education
 
----
+### Safe Practice Environments
 
-## 📚 Learning Resources
+- **DVWA** (Damn Vulnerable Web Application)
+- **WebGoat** (OWASP)
+- **bWAPP** (buggy Web Application)
+- **http://testphp.vulnweb.com** (public test site)
 
-### Safe Practice Environments:
-
-- **DVWA** - Damn Vulnerable Web Application
-- **WebGoat** - OWASP
-- **HackTheBox** - With permission
-- **TryHackMe** - Learning platform
-- **http://testphp.vulnweb.com** - Public test site
-
-### Safe Testing Example:
+**Example:**
 
 ```bash
 python autowebscanner.py --target http://testphp.vulnweb.com --depth 2 -v
@@ -474,82 +355,29 @@ python autowebscanner.py --target http://testphp.vulnweb.com --depth 2 -v
 
 ## 📞 Support
 
-### Having Issues?
+**Issues or Questions:**
 
-1. Re-read this guide
-2. Check `QUICKSTART.md` for more details
-3. See `FILE_INDEX.md` to understand project structure
-4. Open an issue on GitHub
-
-### Contact
-
-- **GitHub:** https://github.com/NguyenThiQuynhNhi/AutoWebScanner
-- **Issues:** https://github.com/NguyenThiQuynhNhi/AutoWebScanner/issues
+- GitHub Issues: https://github.com/NguyenThiQuynhNhi/AutoWebScanner/issues
+- Check documentation in the repository
 
 ---
 
-## 🌟 Key Features
+## 🌟 Features Summary
 
-- ✨ **100+ Payloads** for multiple vulnerability types
-- 🚀 **Auto-crawl** and find forms
-- 🔍 **6+ vulnerability types** tested
-- 📊 **3 report formats** (JSON/HTML/TXT)
-- 🎨 **Beautiful interface** with colors and progress bars
-- 🛡️ **Smart detection** reduces false positives
-- 🔨 **Directory fuzzing** built-in
-- 💾 **Easy customization** with clear config file
-
----
-
-## 📊 Project Stats
-
-- **Lines of Code:** ~2,500+
-- **Modules:** 8 core modules
-- **Vulnerability Types:** 6+
-- **Payloads:** 100+
-- **Detection Signatures:** 50+
-- **Report Formats:** 3
+- 🔍 **6+ vulnerability types** automatically detected
+- 💉 **100+ payloads** for comprehensive testing
+- 🕷️ **Smart crawler** with form discovery
+- 📊 **3 report formats** with remediation guidance
+- 🔧 **Complete fix recommendations** with secure code examples
+- 📚 **OWASP references** and best practices
+- 🎨 **Professional CLI** with progress tracking
+- 🔨 **Directory fuzzing** capability
+- ⚙️ **Highly customizable** configuration
 
 ---
 
-## 🔄 Version History
-
-### v2.0 (Current) - November 2025
-
-- ✅ Complete rewrite and optimization
-- ✅ Added Command Injection & Path Traversal
-- ✅ Integrated directory fuzzing
-- ✅ Professional CLI interface
-- ✅ Beautiful HTML reports
-- ✅ 100+ payloads
-- ✅ Complete documentation
-
----
-
-## 🎯 Quick Start Checklist
-
-- [ ] Python 3.7+ installed
-- [ ] Ran `pip install -r requirements_new.txt`
-- [ ] Tested with `python autowebscanner.py --help`
-- [ ] Understood legal disclaimer
-- [ ] Have permission to test target
-- [ ] Ready to scan!
-
----
-
-## 🚀 Get Started Now!
+**Ready to scan?**
 
 ```bash
-# Scan with one simple command:
 python autowebscanner.py --target http://your-authorized-target.com -v
-
-# Then open report.html to see beautiful results!
 ```
-
----
-
-**Made with ❤️ for Security Researchers & Students**
-
-**Happy (Ethical) Hacking! 🔒**
-
-_Last Updated: November 19, 2025_

@@ -12,44 +12,78 @@ from payloads import (
 
 def detect_reflected_xss(response_text: str, injected_marker: str) -> Tuple[bool, str]:
     """
-    Returns: (is_vulnerable, details)
+    Detect reflected XSS vulnerabilities
     
+    Returns: (is_vulnerable, details)
     """
     if not response_text or not injected_marker:
         return False, ""
     
-    # Check if marker exists in response
+    # Check if marker exists in response (case-insensitive)
     if injected_marker not in response_text:
         return False, "Marker not found in response"
     
-    # Check for HTML encoding (safe)
-    encoded_variants = [
-        html.escape(injected_marker),
-        injected_marker.replace('<', '&lt;').replace('>', '&gt;'),
-        injected_marker.replace('<', '&#60;').replace('>', '&#62;'),
+    # Check if the marker's surrounding HTML is properly encoded
+    # Look for common XSS patterns that should be encoded
+    xss_patterns = [
+        ('<script', 'script tag'),
+        ('<img', 'img tag'),
+        ('<svg', 'svg tag'),
+        ('<iframe', 'iframe tag'),
+        ('<embed', 'embed tag'),
+        ('<object', 'object tag'),
+        ('onerror=', 'onerror handler'),
+        ('onload=', 'onload handler'),
+        ('onclick=', 'onclick handler'),
+        ('javascript:', 'javascript protocol'),
     ]
     
-    for encoded in encoded_variants:
-        if encoded in response_text and injected_marker not in response_text.replace(encoded, ''):
-            return False, "Marker is properly encoded (safe)"
+    # Find all occurrences of the marker in the response
+    marker_positions = []
+    start = 0
+    while True:
+        pos = response_text.find(injected_marker, start)
+        if pos == -1:
+            break
+        marker_positions.append(pos)
+        start = pos + 1
     
-    # Check if marker appears in dangerous contexts
-    dangerous_contexts = [
-        r'<script[^>]*>' + re.escape(injected_marker),
-        r'<.*?\s+on\w+\s*=\s*["\']?' + re.escape(injected_marker),
-        r'<iframe[^>]*src\s*=\s*["\']?javascript:' + re.escape(injected_marker),
-        r'<embed[^>]*src\s*=\s*["\']?javascript:' + re.escape(injected_marker),
-    ]
+    # Check context around each occurrence
+    for pos in marker_positions:
+        # Get context (100 chars before and after)
+        context_start = max(0, pos - 100)
+        context_end = min(len(response_text), pos + len(injected_marker) + 100)
+        context = response_text[context_start:context_end]
+        context_lower = context.lower()
+        
+        # Check if any dangerous patterns appear unencoded in the context
+        for pattern, pattern_name in xss_patterns:
+            if pattern.lower() in context_lower:
+                # Check if the pattern is encoded
+                encoded_variants = [
+                    pattern.replace('<', '&lt;'),
+                    pattern.replace('<', '&#60;'),
+                    pattern.replace('<', '&#x3c;'),
+                ]
+                
+                # If pattern exists but NOT in encoded form, it's vulnerable
+                is_encoded = any(enc.lower() in context_lower for enc in encoded_variants)
+                if not is_encoded:
+                    return True, f"Unencoded {pattern_name} detected near marker"
     
-    for pattern in dangerous_contexts:
-        if re.search(pattern, response_text, re.IGNORECASE):
-            return True, f"Marker found in dangerous context: {pattern[:50]}"
+    # Additional check: if marker appears in a <script> tag content
+    if re.search(r'<script[^>]*>[^<]*' + re.escape(injected_marker), response_text, re.IGNORECASE):
+        return True, "Marker reflected inside script tag"
     
-    # Generic check: marker appears unencoded
-    if '<' in injected_marker or '>' in injected_marker:
-        return True, "HTML tags not properly encoded"
+    # Check if marker appears in event handler attributes
+    if re.search(r'<[^>]+\s+on\w+\s*=\s*["\']?[^"\']*' + re.escape(injected_marker), response_text, re.IGNORECASE):
+        return True, "Marker reflected in event handler"
     
-    return True, "Marker reflected without proper sanitization"
+    # Check for dangerous attribute contexts
+    if re.search(r'<[^>]+\s+(?:src|href)\s*=\s*["\']?javascript:[^"\']*' + re.escape(injected_marker), response_text, re.IGNORECASE):
+        return True, "Marker reflected in javascript: URL"
+    
+    return False, "Marker reflected but appears safe"
 
 
 def detect_dom_xss_sinks(response_text: str) -> List[str]:
@@ -161,6 +195,32 @@ def detect_sqli_boolean(response1: str, response2: str, status1: int, status2: i
     return False, "Responses are too similar"
 
 
+def detect_sqli_union(response_text: str, test_value: str) -> Tuple[bool, Optional[str]]:
+    """Detect successful UNION-based SQL injection by looking for injected test values.
+    
+    Args:
+        response_text: HTTP response body
+        test_value: Test value we injected (e.g., '31337', 'SQLiTest')
+        
+    Returns:
+        Tuple of (is_vulnerable, extracted_data)
+    """
+    if not response_text or not test_value:
+        return False, None
+    
+    # Check if our test value appears in the response
+    if test_value in response_text:
+        # Try to extract surrounding context
+        start_idx = response_text.find(test_value)
+        # Extract 100 chars before and after
+        context_start = max(0, start_idx - 100)
+        context_end = min(len(response_text), start_idx + len(test_value) + 100)
+        context = response_text[context_start:context_end]
+        return True, context.strip()
+    
+    return False, None
+
+
 # ==================== COMMAND INJECTION DETECTION ====================
 
 def detect_command_injection(response_text: str) -> Tuple[bool, Optional[str]]:
@@ -222,50 +282,163 @@ def detect_path_traversal(response_text: str) -> Tuple[bool, Optional[str]]:
 
 # ==================== FILE UPLOAD DETECTION ====================
 
-def detect_file_upload_vulnerability(response_text: str, status_code: int, filename: str) -> Tuple[bool, str]:
+def detect_file_upload_vulnerability(response_text: str, status_code: int, filename: str, test_case: dict = None) -> Tuple[bool, dict]:
     """
-    Detect potential file upload vulnerabilities
+    Comprehensive file upload vulnerability detection with proof extraction
     
-    Returns: (is_potentially_vulnerable, details)
+    Returns: (is_vulnerable, evidence_dict)
     """
-    # Success status codes
+    evidence = {
+        'uploaded': False,
+        'upload_path': None,
+        'file_url': None,
+        'indicators': [],
+        'response_snippet': None,
+        'verification': None,
+        'risk_level': test_case.get('risk', 'UNKNOWN') if test_case else 'UNKNOWN',
+        'category': test_case.get('category', 'Unknown') if test_case else 'Unknown',
+        'exploit_type': test_case.get('exploit', 'File upload accepted') if test_case else 'File upload accepted'
+    }
+    
+    # Check status code first
     if status_code not in [200, 201, 202]:
-        return False, f"Upload appears to have failed (status {status_code})"
+        evidence['indicators'].append(f"Non-success status code: {status_code}")
+        return False, evidence
     
-    indicators = []
+    # DETECTION 1: Check if test marker appears in response
+    if 'AWS_UPLOAD_TEST' in response_text:
+        evidence['uploaded'] = True
+        evidence['indicators'].append("✓ Test marker (AWS_UPLOAD_TEST) found in response")
+        evidence['verification'] = 'CONFIRMED: File content marker detected'
     
-    # Check if filename appears in response
+    # DETECTION 2: Check if filename appears in response
     if filename in response_text:
-        indicators.append("Filename reflected in response")
+        evidence['uploaded'] = True
+        evidence['indicators'].append(f"✓ Filename '{filename}' reflected in response")
+        
+    # DETECTION 3: Extract file upload path/URL from response
+    upload_path = extract_upload_path(response_text, filename)
+    if upload_path:
+        evidence['uploaded'] = True
+        evidence['upload_path'] = upload_path
+        evidence['indicators'].append(f"✓ Upload path extracted: {upload_path}")
     
-    # Check for upload success messages
-    success_keywords = [
-        'upload', 'success', 'uploaded', 'saved', 'file', 
-        'complete', 'done', 'thank'
+    # DETECTION 4: Extract direct file URL from response
+    file_url = extract_file_url(response_text, filename)
+    if file_url:
+        evidence['uploaded'] = True
+        evidence['file_url'] = file_url
+        evidence['indicators'].append(f"✓ File URL found: {file_url}")
+    
+    # DETECTION 5: Check for upload success messages
+    success_patterns = [
+        (r'upload.*success', 'Upload success message'),
+        (r'file.*uploaded', 'File uploaded confirmation'),
+        (r'successfully.*saved', 'Save confirmation'),
+        (r'file.*saved', 'File saved message'),
+        (r'upload.*complete', 'Upload complete message'),
+        (r'thank.*upload', 'Upload thank you message'),
     ]
+    
     text_lower = response_text.lower()
-    for keyword in success_keywords:
-        if keyword in text_lower:
-            indicators.append(f"Success keyword found: {keyword}")
+    for pattern, description in success_patterns:
+        if re.search(pattern, text_lower):
+            evidence['uploaded'] = True
+            evidence['indicators'].append(f"✓ {description} detected")
             break
     
-    # Check for file path disclosure
-    path_patterns = [
-        r'/upload',
-        r'/files',
-        r'\\upload',
-        r'\\files',
-        r'uploads/',
+    # DETECTION 5b: Check for PHP errors/warnings indicating file processing
+    php_error_patterns = [
+        (r'<b>Warning</b>:.*fileupload', 'PHP Warning in file upload code'),
+        (r'<b>Error</b>:.*fileupload', 'PHP Error in file upload code'),
+        (r'<b>Notice</b>:.*fileupload', 'PHP Notice in file upload code'),
+        (r'Warning:.*move_uploaded_file', 'File move operation attempted'),
+        (r'Warning:.*\$_FILES', '$_FILES processing detected'),
+        (r'Warning:.*Trying to access array offset', 'File array processing'),
     ]
-    for pattern in path_patterns:
+    
+    for pattern, description in php_error_patterns:
         if re.search(pattern, response_text, re.IGNORECASE):
-            indicators.append(f"File path pattern detected: {pattern}")
+            evidence['uploaded'] = True
+            evidence['indicators'].append(f"✓ {description} - File was processed by server")
+            evidence['verification'] = 'CONFIRMED: Server processed uploaded file (detected via error messages)'
             break
     
-    if indicators:
-        return True, "; ".join(indicators)
+    # DETECTION 6: Check for file path disclosure patterns
+    path_patterns = [
+        (r'(/uploads?/[^\s<>"]+'+re.escape(filename)+r')', 'Unix upload path'),
+        (r'(/files?/[^\s<>"]+'+re.escape(filename)+r')', 'Unix file path'),
+        (r'(\\uploads?\\[^\s<>"]+'+re.escape(filename)+r')', 'Windows upload path'),
+        (r'(\\files?\\[^\s<>"]+'+re.escape(filename)+r')', 'Windows file path'),
+        (r'(uploads?/'+re.escape(filename)+r')', 'Relative upload path'),
+        (r'(files?/'+re.escape(filename)+r')', 'Relative file path'),
+    ]
     
-    return False, "No clear indicators of successful upload"
+    for pattern, description in path_patterns:
+        match = re.search(pattern, response_text, re.IGNORECASE)
+        if match:
+            evidence['uploaded'] = True
+            evidence['upload_path'] = match.group(1)
+            evidence['indicators'].append(f"✓ {description} disclosed: {match.group(1)}")
+            break
+    
+    # DETECTION 7: Extract response snippet showing filename context
+    if filename in response_text:
+        # Get 150 characters around filename
+        idx = response_text.find(filename)
+        start = max(0, idx - 75)
+        end = min(len(response_text), idx + len(filename) + 75)
+        snippet = response_text[start:end].strip()
+        # Clean HTML tags for readability
+        snippet = re.sub(r'<[^>]+>', ' ', snippet)
+        snippet = re.sub(r'\s+', ' ', snippet)
+        evidence['response_snippet'] = snippet
+    
+    # Final determination
+    if evidence['uploaded']:
+        return True, evidence
+    
+    return False, evidence
+
+
+def extract_upload_path(response_text: str, filename: str) -> Optional[str]:
+    """
+    Extract the upload path/directory from server response
+    """
+    # Try common patterns
+    patterns = [
+        r'["\']([^"\'>]*uploads?[^"\'>]*'+re.escape(filename)+r')["\']',
+        r'["\']([^"\'>]*files?[^"\'>]*'+re.escape(filename)+r')["\']',
+        r'href=["\']([^"\'>]*'+re.escape(filename)+r')["\']',
+        r'src=["\']([^"\'>]*'+re.escape(filename)+r')["\']',
+        r'path["\']?:\s*["\']([^"\'>]*'+re.escape(filename)+r')["\']',
+        r'location["\']?:\s*["\']([^"\'>]*'+re.escape(filename)+r')["\']',
+    ]
+    
+    for pattern in patterns:
+        match = re.search(pattern, response_text, re.IGNORECASE)
+        if match:
+            return match.group(1)
+    
+    return None
+
+
+def extract_file_url(response_text: str, filename: str) -> Optional[str]:
+    """
+    Extract full file URL from server response
+    """
+    # Try to find complete URLs
+    patterns = [
+        r'(https?://[^\s<>"]+'+re.escape(filename)+r')',
+        r'["\']+(https?://[^"\'>]+'+re.escape(filename)+r')["\']',
+    ]
+    
+    for pattern in patterns:
+        match = re.search(pattern, response_text, re.IGNORECASE)
+        if match:
+            return match.group(1)
+    
+    return None
 
 
 # ==================== HEADER VULNERABILITY DETECTION ====================

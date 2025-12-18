@@ -1,0 +1,11 @@
+This is a safe test file for security testing.
+File: data.xml
+Purpose: Test XML file upload
+Content: Plain XML - NO malicious entities
+
+<?xml version="1.0" encoding="UTF-8"?>
+<testData>
+    <message>This is a safe test XML file</message>
+    <purpose>Security testing</purpose>
+    <safe>true</safe>
+</testData>

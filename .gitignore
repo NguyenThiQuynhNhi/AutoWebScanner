@@ -2,6 +2,7 @@ Ignore files related to Python and AutoWebScanner project
 
 Virtual Environment
 
+__pycache__/
 venv/
 .venv/
 env/
@@ -18,13 +19,6 @@ Editor/OS specific files
 .idea/
 .DS_Store
 
-report.json
-report.html
-report.txt
+reports/
 
 *.log
-
-FILE_INDEX.md
-PROJECT_SUMMARY.md
-QUICKSTART.md
-README.md

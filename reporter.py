@@ -9,6 +9,7 @@ from config import (
     SCANNER_VERSION, REPORT_INCLUDE_TIMESTAMP, REPORT_INCLUDE_METADATA,
     SEVERITY_CRITICAL, SEVERITY_HIGH, SEVERITY_MEDIUM, SEVERITY_LOW, SEVERITY_INFO
 )
+from remediation import add_remediation_to_finding
 
 
 class Reporter:
@@ -24,7 +25,8 @@ class Reporter:
             findings: List of vulnerability findings
             metadata: Additional scan metadata (target, duration, etc.)
         """
-        self.findings = findings
+        # Ensure all findings have remediation info
+        self.findings = [add_remediation_to_finding(f) if 'remediation' not in f else f for f in findings]
         self.metadata = metadata or {}
         
         # Add timestamp
@@ -46,6 +48,16 @@ class Reporter:
     def _sort_findings(self) -> List[Dict]:
         """Sort findings by severity"""
         return sorted(self.findings, key=lambda x: self._get_severity_order(x.get('severity', SEVERITY_LOW)))
+    
+    def _group_findings_by_type(self) -> Dict[str, List[Dict]]:
+        """Group findings by vulnerability type for consolidated remediation"""
+        grouped = {}
+        for finding in self.findings:
+            vuln_type = finding.get('vulnerability', 'Unknown')
+            if vuln_type not in grouped:
+                grouped[vuln_type] = []
+            grouped[vuln_type].append(finding)
+        return grouped
     
     def _get_statistics(self) -> Dict:
         """Calculate vulnerability statistics"""
@@ -99,6 +111,7 @@ class Reporter:
         """
         try:
             sorted_findings = self._sort_findings()
+            grouped_findings = self._group_findings_by_type()
             stats = self._get_statistics()
             
             html_template = self._get_html_template()
@@ -106,9 +119,10 @@ class Reporter:
             
             html = template.render(
                 findings=sorted_findings,
+                grouped_findings=grouped_findings,
                 statistics=stats,
-                metadata=self.metadata,
-                total_findings=len(self.findings)
+                total_findings=len(self.findings),
+                metadata=self.metadata
             )
             
             with open(filename, 'w', encoding='utf-8') as f:
@@ -154,25 +168,97 @@ class Reporter:
                 
                 f.write("\n" + "=" * 80 + "\n\n")
                 
-                # Findings
+                # Findings - Grouped by type
                 f.write("FINDINGS\n")
                 f.write("=" * 80 + "\n\n")
                 
-                for i, finding in enumerate(self._sort_findings(), 1):
-                    f.write(f"[{i}] {finding.get('vulnerability', 'Unknown Vulnerability')}\n")
-                    f.write(f"Severity: {finding.get('severity', 'UNKNOWN')}\n")
-                    f.write(f"URL: {finding.get('url', 'N/A')}\n")
+                grouped = self._group_findings_by_type()
+                finding_counter = 0
+                
+                for vuln_type, findings_list in grouped.items():
+                    # Vulnerability type header
+                    f.write(f"\n{'=' * 80}\n")
+                    f.write(f"{vuln_type.upper()} ({len(findings_list)} occurrences)\n")
+                    f.write(f"{'=' * 80}\n\n")
                     
-                    if 'param' in finding:
-                        f.write(f"Parameter: {finding['param']}\n")
-                    if 'field' in finding:
-                        f.write(f"Field: {finding['field']}\n")
-                    if 'payload' in finding:
-                        f.write(f"Payload: {finding['payload']}\n")
-                    if 'details' in finding:
-                        f.write(f"Details: {finding['details']}\n")
+                    # Individual findings
+                    for finding in findings_list:
+                        finding_counter += 1
+                        f.write(f"[{finding_counter}] {finding.get('vulnerability', 'Unknown Vulnerability')}\n")
+                        f.write(f"Severity: {finding.get('severity', 'UNKNOWN')}\n")
+                        f.write(f"URL: {finding.get('url', 'N/A')}\n")
+                        
+                        if 'param' in finding:
+                            f.write(f"Parameter: {finding['param']}\n")
+                        if 'field' in finding:
+                            f.write(f"Field: {finding['field']}\n")
+                        if 'filename' in finding:
+                            f.write(f"Uploaded Filename: {finding['filename']}\n")
+                        
+                        # Show PoC - comprehensive or simple
+                        if 'poc' in finding:
+                            f.write(f"\n{finding['poc']}\n\n")
+                        elif 'poc_payload' in finding:
+                            f.write(f"\n⚠️  PROOF-OF-CONCEPT EXPLOIT:\n")
+                            f.write(f"    Payload: {finding['poc_payload']}\n")
+                            if 'poc_url' in finding:
+                                f.write(f"    Exploitable URL:\n")
+                                f.write(f"    {finding['poc_url']}\n")
+                            f.write(f"    ^ This payload will execute JavaScript in victim's browser!\n")
+                            f.write(f"    Copy the URL above and paste in browser to verify vulnerability.\n\n")
+                        
+                        if 'verification' in finding:
+                            f.write(f"Verification: {finding['verification']}\n")
+                        if 'evidence' in finding:
+                            f.write(f"Evidence: {finding['evidence']}\n")
+                        
+                        if 'payload' in finding:
+                            f.write(f"Test Payload: {finding['payload']}\n")
+                        if 'payload_type' in finding:
+                            f.write(f"Payload Type: {finding['payload_type']}\n")
+                        if 'detection_method' in finding:
+                            f.write(f"Detection Method: {finding['detection_method']}\n")
+                        if 'signature' in finding:
+                            f.write(f"SQL Error Signature: {finding['signature']}\n")
+                        if 'impact' in finding:
+                            f.write(f"Impact: {finding['impact']}\n")
+                        if 'exploitation_status' in finding:
+                            f.write(f"Exploitation Status: {finding['exploitation_status']}\n")
+                        if 'details' in finding:
+                            f.write(f"Details: {finding['details']}\n")
+                        if 'header' in finding:
+                            f.write(f"Header: {finding['header']}\n")
+                        if 'issue' in finding:
+                            f.write(f"Issue: {finding['issue']}\n")
+                        
+                        f.write("\n" + "-" * 80 + "\n\n")
                     
-                    f.write("\n" + "-" * 80 + "\n\n")
+                    # Consolidated remediation for this type
+                    if findings_list and 'remediation' in findings_list[0]:
+                        rem = findings_list[0]['remediation']
+                        f.write(f"🔧 HOW TO FIX {vuln_type.upper()}\n")
+                        f.write("=" * 80 + "\n\n")
+                        f.write(f"Summary: {rem.get('summary', 'N/A')}\n\n")
+                        
+                        if rem.get('recommendations'):
+                            f.write("Recommended Actions:\n")
+                            for rec in rem['recommendations']:
+                                f.write(f"  • {rec}\n")
+                            f.write("\n")
+                        
+                        if rem.get('code_example'):
+                            f.write("Code Example:\n")
+                            f.write("-" * 80 + "\n")
+                            f.write(rem['code_example'])
+                            f.write("\n" + "-" * 80 + "\n\n")
+                        
+                        if rem.get('references'):
+                            f.write("Learn More:\n")
+                            for ref in rem['references']:
+                                f.write(f"  - {ref}\n")
+                            f.write("\n")
+                        
+                        f.write("\n" + "=" * 80 + "\n\n")
             
             logging.info(f"Text report saved to {filename}")
         except Exception as e:
@@ -213,6 +299,23 @@ class Reporter:
         .finding-body strong { color: #333; display: inline-block; min-width: 120px; }
         .finding-body pre { background: #f5f5f5; padding: 10px; border-radius: 4px; overflow-x: auto; margin: 10px 0; border-left: 3px solid #667eea; }
         
+        /* Vulnerability Type Header */
+        .vuln-type-header { margin: 30px 0 15px 0; padding: 15px 20px; background: linear-gradient(135deg, #667eea 0%, #764ba2 100%); color: white; border-radius: 8px; }
+        .vuln-type-header h3 { font-size: 22px; margin: 0; }
+        .vuln-type-header .badge { background: rgba(255,255,255,0.2); padding: 4px 12px; border-radius: 12px; font-size: 14px; margin-left: 10px; }
+        
+        /* Remediation Section - Consolidated */
+        .remediation-section { margin: 20px 0 40px 0; padding: 20px; background: #f0f7ff; border: 2px solid #2196f3; border-radius: 8px; }
+        .remediation-section h4 { color: #1976d2; margin-bottom: 15px; font-size: 20px; }
+        .remediation-content p { margin-bottom: 10px; line-height: 1.6; }
+        .remediation-content strong { color: #333; }
+        .remediation-content ul { margin: 10px 0; padding-left: 20px; }
+        .remediation-content li { margin: 8px 0; line-height: 1.6; }
+        .remediation-content .code-example { margin-top: 15px; }
+        .remediation-content .code-example pre { background: #2d2d2d; color: #f8f8f2; padding: 15px; border-radius: 6px; overflow-x: auto; }
+        .remediation-content .references { margin-top: 15px; padding-top: 15px; border-top: 1px solid #ddd; font-size: 14px; }
+        .remediation-content .references div { margin: 5px 0; }
+        
         /* Severity badges */
         .severity { padding: 6px 12px; border-radius: 20px; font-size: 12px; font-weight: bold; text-transform: uppercase; }
         .severity.CRITICAL { background: #d32f2f; color: white; }
@@ -223,6 +326,12 @@ class Reporter:
         
         /* URL */
         .url { color: #667eea; word-break: break-all; }
+        
+        /* PoC Payload - Highlighted exploit demonstration */
+        .poc-payload { margin: 15px 0; padding: 15px; background: #fff3cd; border: 2px solid #ff9800; border-radius: 8px; }
+        .poc-payload h5 { color: #e65100; margin-bottom: 10px; font-size: 16px; }
+        .poc-payload pre { background: #2d2d2d; color: #4caf50; padding: 12px; border-radius: 6px; overflow-x: auto; font-weight: bold; border-left: 4px solid #ff9800; }
+        .poc-payload .warning { color: #d84315; font-size: 13px; margin-top: 8px; }
         
         /* Footer */
         .footer { padding: 20px; text-align: center; background: #f9f9f9; color: #666; font-size: 14px; }
@@ -267,11 +376,19 @@ class Reporter:
         <div class="findings">
             <h2 style="margin-bottom: 20px; color: #333;">Vulnerability Findings</h2>
             
-            {% if findings %}
-            {% for finding in findings %}
+            {% if grouped_findings %}
+            {% for vuln_type, findings_list in grouped_findings.items() %}
+            
+            <!-- Vulnerability Type Header -->
+            <div class="vuln-type-header">
+                <h3>{{ vuln_type }} <span class="badge">{{ findings_list|length }} occurrences</span></h3>
+            </div>
+            
+            <!-- Individual Findings -->
+            {% for finding in findings_list %}
             <div class="finding">
                 <div class="finding-header">
-                    <div class="finding-title">{{ finding.vulnerability | default("Unknown Vulnerability") }}</div>
+                    <div class="finding-title">#{{ loop.index }} - {{ finding.vulnerability | default("Unknown Vulnerability") }}</div>
                     <span class="severity {{ finding.severity | default('LOW') }}">{{ finding.severity | default('LOW') }}</span>
                 </div>
                 <div class="finding-body">
@@ -285,6 +402,10 @@ class Reporter:
                     <p><strong>Form Field:</strong> <code>{{ finding.field }}</code></p>
                     {% endif %}
                     
+                    {% if finding.filename %}
+                    <p><strong>Uploaded Filename:</strong> <code style="color: #d32f2f; font-weight: bold;">{{ finding.filename }}</code></p>
+                    {% endif %}
+                    
                     {% if finding.vector %}
                     <p><strong>Attack Vector:</strong> {{ finding.vector }}</p>
                     {% endif %}
@@ -293,13 +414,65 @@ class Reporter:
                     <p><strong>HTTP Method:</strong> {{ finding.method }}</p>
                     {% endif %}
                     
+                    {% if finding.poc %}
+                    <div class="poc-payload">
+                        <h5>⚠️ PROOF-OF-CONCEPT EXPLOIT</h5>
+                        <pre style="white-space: pre-wrap; font-size: 13px;">{{ finding.poc }}</pre>
+                    </div>
+                    {% elif finding.poc_payload %}
+                    <div class="poc-payload">
+                        <h5>⚠️ PROOF-OF-CONCEPT EXPLOIT</h5>
+                        <pre>{{ finding.poc_payload }}</pre>
+                        {% if finding.poc_url %}
+                        <p style="margin-top: 10px;"><strong>Exploitable URL:</strong></p>
+                        <pre style="background: #1a1a1a; color: #ff6b6b; font-size: 12px; word-break: break-all;">{{ finding.poc_url }}</pre>
+                        {% endif %}
+                        <div class="warning">⚠️ This payload will execute JavaScript code in victim's browser! Copy the URL above to verify the vulnerability.</div>
+                    </div>
+                    {% endif %}
+                    
+                    {% if finding.verification %}
+                    <p><strong>Verification:</strong> 
+                        <span style="padding: 4px 8px; border-radius: 4px; font-weight: bold; background: #c8e6c9; color: #2e7d32;">
+                            {{ finding.verification }}
+                        </span>
+                    </p>
+                    {% endif %}
+                    
+                    {% if finding.evidence %}
+                    <p><strong>Evidence from Response:</strong></p>
+                    <pre style="background: #f5f5f5; color: #333; padding: 10px; border-left: 3px solid #ff9800; font-size: 12px;">{{ finding.evidence }}</pre>
+                    {% endif %}
+                    
                     {% if finding.payload %}
-                    <p><strong>Payload:</strong></p>
+                    <p><strong>Test Payload Used:</strong></p>
                     <pre>{{ finding.payload }}</pre>
                     {% endif %}
                     
+                    {% if finding.payload_type %}
+                    <p><strong>Payload Type:</strong> <span style="color: #e65100;">{{ finding.payload_type }}</span></p>
+                    {% endif %}
+                    
                     {% if finding.signature %}
-                    <p><strong>Detection Signature:</strong> <code>{{ finding.signature }}</code></p>
+                    <p><strong>SQL Error Signature:</strong> <code style="background: #ffebee; color: #c62828; padding: 2px 6px; border-radius: 3px;">{{ finding.signature }}</code></p>
+                    {% endif %}
+                    
+                    {% if finding.impact %}
+                    <p><strong>Potential Impact:</strong> <span style="color: #d84315;">{{ finding.impact }}</span></p>
+                    {% endif %}
+                    
+                    {% if finding.exploitation_status %}
+                    <p><strong>Exploitation Status:</strong> 
+                        <span style="padding: 4px 8px; border-radius: 4px; font-weight: bold; 
+                        {% if 'Successfully exploited' in finding.exploitation_status %}
+                            background: #c8e6c9; color: #2e7d32;
+                        {% elif 'not confirmed' in finding.exploitation_status %}
+                            background: #fff3cd; color: #856404;
+                        {% else %}
+                            background: #ffebee; color: #c62828;
+                        {% endif %}
+                        ">{{ finding.exploitation_status }}</span>
+                    </p>
                     {% endif %}
                     
                     {% if finding.detection_method %}
@@ -323,6 +496,43 @@ class Reporter:
                     {% endif %}
                 </div>
             </div>
+            {% endfor %}
+            
+            <!-- Consolidated Remediation for this vulnerability type -->
+            {% if findings_list[0].remediation %}
+            <div class="remediation-section">
+                <h4>🔧 How to Fix {{ vuln_type }}</h4>
+                <div class="remediation-content">
+                    <p><strong>Summary:</strong> {{ findings_list[0].remediation.summary }}</p>
+                    
+                    {% if findings_list[0].remediation.recommendations %}
+                    <p><strong>Recommended Actions:</strong></p>
+                    <ul>
+                    {% for rec in findings_list[0].remediation.recommendations %}
+                        <li>{{ rec }}</li>
+                    {% endfor %}
+                    </ul>
+                    {% endif %}
+                    
+                    {% if findings_list[0].remediation.code_example %}
+                    <div class="code-example">
+                        <p><strong>Code Example:</strong></p>
+                        <pre>{{ findings_list[0].remediation.code_example }}</pre>
+                    </div>
+                    {% endif %}
+                    
+                    {% if findings_list[0].remediation.references %}
+                    <div class="references">
+                        <p><strong>Learn More:</strong></p>
+                        {% for ref in findings_list[0].remediation.references %}
+                        <div>• {{ ref }}</div>
+                        {% endfor %}
+                    </div>
+                    {% endif %}
+                </div>
+            </div>
+            {% endif %}
+            
             {% endfor %}
             {% else %}
             <div style="text-align: center; padding: 40px; color: #666;">

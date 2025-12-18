@@ -1,0 +1,7 @@
+This is a plain text file for testing.
+File: test.txt
+Purpose: Baseline safe file
+Content: Plain text only
+
+This is the most basic safe file type.
+Should always be handled safely by any system.

@@ -9,6 +9,7 @@ import argparse
 import logging
 import sys
 import time
+import os
 from urllib.parse import urlparse
 from pathlib import Path
 
@@ -49,7 +50,7 @@ def print_banner():
     banner = f"""                                                                      
 {Colors.bold(f'                        AutoWebScanner ')}
 {Colors.yellow('              Comprehensive Web Application Security Scanner')}
-{Colors.cyan('═' * 70)}
+{Colors.cyan('=' * 70)}
     """
     print(banner)
 
@@ -218,7 +219,7 @@ def main():
         crawler.run()
         urls, forms = crawler.get_results()
         
-        print(f"{Colors.green('✓')} Found {Colors.bold(str(len(urls)))} URLs and {Colors.bold(str(len(forms)))} forms\n")
+        print(f"{Colors.green('[OK]')} Found {Colors.bold(str(len(urls)))} URLs and {Colors.bold(str(len(forms)))} forms\n")
         
         # Initialize results collection
         all_findings = []
@@ -229,7 +230,7 @@ def main():
         scan_results = scanner.scan(urls, forms)
         all_findings.extend(scan_results)
         
-        print(f"{Colors.green('✓')} Found {Colors.bold(str(len(scan_results)))} potential vulnerabilities\n")
+        print(f"{Colors.green('[OK]')} Found {Colors.bold(str(len(scan_results)))} potential vulnerabilities\n")
         
         # Phase 3: Security Header Analysis
         if not args.no_headers:
@@ -238,7 +239,7 @@ def main():
             header_results = header_analyzer.scan_urls(urls)
             all_findings.extend(header_results)
             
-            print(f"{Colors.green('✓')} Found {Colors.bold(str(len(header_results)))} header issues\n")
+            print(f"{Colors.green('[OK]')} Found {Colors.bold(str(len(header_results)))} header issues\n")
         else:
             print(f"{Colors.bold('[3/4]')} {Colors.yellow('Security header analysis skipped')}\n")
         
@@ -260,39 +261,45 @@ def main():
         
         reporter = Reporter(all_findings, metadata=metadata)
         
+        # Create reports directory if it doesn't exist
+        reports_dir = "reports"
+        if not os.path.exists(reports_dir):
+            os.makedirs(reports_dir)
+            logging.info(f"Created reports directory: {reports_dir}")
+        
         # Generate reports based on options
         if not args.html_only:
-            json_file = f"{args.output}.json"
+            json_file = os.path.join(reports_dir, f"{args.output}.json")
             reporter.save_json(json_file)
-            print(f"{Colors.green('✓')} JSON report: {json_file}")
+            print(f"{Colors.green('[OK]')} JSON report: {json_file}")
         
         if not args.json_only:
-            html_file = f"{args.output}.html"
+            html_file = os.path.join(reports_dir, f"{args.output}.html")
             reporter.save_html(html_file)
-            print(f"{Colors.green('✓')} HTML report: {html_file}")
+            print(f"{Colors.green('[OK]')} HTML report: {html_file}")
         
         # Also generate text report
-        txt_file = f"{args.output}.txt"
+        txt_file = os.path.join(reports_dir, f"{args.output}.txt")
         reporter.save_txt(txt_file)
-        print(f"{Colors.green('✓')} Text report: {txt_file}")
+        print(f"{Colors.green('[OK]')} Text report: {txt_file}")
         
         # Summary
-        print(f"\n{Colors.cyan('═' * 70)}")
+        print(f"\n{Colors.cyan('=' * 70)}")
         print(f"{Colors.bold('SCAN SUMMARY')}")
-        print(f"{Colors.cyan('═' * 70)}")
+        print(f"{Colors.cyan('=' * 70)}")
         print(f"  Total Findings: {Colors.bold(Colors.red(str(len(all_findings))))}")
         print(f"  Scan Duration: {Colors.bold(f'{scan_duration:.2f}s')}")
         print(f"  URLs Crawled: {Colors.bold(str(len(urls)))}")
         print(f"  Forms Found: {Colors.bold(str(len(forms)))}")
-        print(f"{Colors.cyan('═' * 70)}\n")
+        print(f"{Colors.cyan('=' * 70)}\n")
         
         # Exit with appropriate code
         if all_findings:
-            print(f"{Colors.yellow('⚠')} {Colors.bold('Vulnerabilities detected!')}")
+            print(f"{Colors.yellow('[!]')} {Colors.bold('Vulnerabilities detected!')}")
             print(f"   Review the reports for detailed information.\n")
             return 1
         else:
-            print(f"{Colors.green('✓')} {Colors.bold('No vulnerabilities detected.')}\n")
+            print(f"{Colors.green('[OK]')} {Colors.bold('No vulnerabilities detected.')}\n")
             return 0
     
     except KeyboardInterrupt:

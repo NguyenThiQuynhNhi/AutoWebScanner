@@ -1,0 +1,8 @@
+This is a safe test file for security testing.
+File: safe_image.jpg (legitimate file)
+Purpose: Control test - should be allowed
+Content: Plain text simulating a safe image
+
+This is a test file with a legitimate extension (.jpg)
+It should pass proper file upload validation.
+Used as a control to verify the scanner works correctly.

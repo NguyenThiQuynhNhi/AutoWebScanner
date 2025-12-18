@@ -4,7 +4,7 @@ Contains all settings, constants, and configuration options
 """
 
 # ==================== SCANNER CONFIGURATION ====================
-SCANNER_VERSION = "2.0"
+SCANNER_VERSION = "2.0.1"
 USER_AGENT = f"AutoWebScanner/{SCANNER_VERSION} (Security Testing Tool)"
 
 # Request timeouts and limits

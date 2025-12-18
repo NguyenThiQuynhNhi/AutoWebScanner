@@ -1,0 +1,8 @@
+This is a safe test file for security testing.
+File: document.pdf (legitimate file)
+Purpose: Control test - should be allowed
+Content: Plain text simulating a safe PDF
+
+%PDF-1.4 (fake PDF header for testing)
+This is a test file simulating a legitimate PDF document.
+Should be allowed by proper validation.
